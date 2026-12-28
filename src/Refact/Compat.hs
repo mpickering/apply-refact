@@ -78,6 +78,9 @@ module Refact.Compat (
   stringToStringBuffer,
 
   -- * Misc
+#if MIN_VERSION_ghc(9,14,0)
+  OnOff(..),
+#endif
   impliedXFlags,
 
   -- * Non-GHC stuff
@@ -106,6 +109,9 @@ module Refact.Compat (
 #if MIN_VERSION_ghc(9,4,0)
   -- * GHC 9.4 stuff
   initParserOpts,
+#endif
+#if MIN_VERSION_ghc(9,14,0)
+  supportedLanguagePragmas,
 #endif
 ) where
 
