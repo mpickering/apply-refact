@@ -42,6 +42,10 @@ import Data.Ord (comparing)
 import Data.Tuple.Extra
 import Debug.Trace
 import qualified GHC
+#if MIN_VERSION_ghc(9,14,0)
+import qualified GHC.Data.List.NonEmpty as NonEmpty (head)
+import GHC.Utils.Logger (initLogger)
+#endif
 #if MIN_VERSION_ghc(9,12,0)
 import qualified GHC.Data.Strict as Strict
 #endif
@@ -85,6 +89,9 @@ import Refact.Compat
     FlagSpec (..),
     FunBind,
     Module,
+#if MIN_VERSION_ghc(9,14,0)
+    OnOff(..),
+#endif
     ReplaceWorker,
 
     combineSrcSpansA,
@@ -111,6 +118,10 @@ import Refact.Compat
     transferEntryDP,
     transferEntryDP',
     commentSrcSpan,
+#if MIN_VERSION_ghc(9,14,0)
+    supportedLanguagePragmas,
+#endif
+
 #if MIN_VERSION_ghc(9,12,0)
 #else
     ann,
@@ -119,7 +130,6 @@ import Refact.Compat
 #if MIN_VERSION_ghc(9,4,0)
     mkGeneratedHsDocString,
     initParserOpts,
-#else
 #endif
     AnnConstraint
   )
@@ -610,7 +620,9 @@ stripLocalBind = \case
     | let origMG = GHC.fun_matches origBind,
       GHC.L locMG [GHC.L locMatch origMatch] <- GHC.mg_alts origMG,
       let origGRHSs = GHC.m_grhss origMatch,
-#if MIN_VERSION_ghc(9,12,0)
+#if MIN_VERSION_ghc(9,14,0)
+      GHC.L loc2 _ <- (NonEmpty.head . GHC.grhssGRHSs $ origGRHSs) ->
+#elif MIN_VERSION_ghc(9,12,0)
       [GHC.L loc2 _] <- GHC.grhssGRHSs origGRHSs ->
 #else
       [GHC.L _ (GHC.GRHS _ _ (GHC.L loc2 _))] <- GHC.grhssGRHSs origGRHSs ->
@@ -824,7 +836,9 @@ addExtensionsToFlags ::
   IO (Either String GHC.DynFlags)
 addExtensionsToFlags es ds fp flags = catchErrors $ do
   (stringToStringBuffer -> buf) <- readFileUTF8' fp
-#if MIN_VERSION_ghc(9,4,0)
+#if MIN_VERSION_ghc(9,14,0)
+  let (_, opts) = getOptions (initParserOpts flags) (supportedLanguagePragmas flags) buf fp
+#elif MIN_VERSION_ghc(9,4,0)
   let (_, opts) = getOptions (initParserOpts flags) buf fp
 #else
   let opts = getOptions flags buf fp
@@ -833,7 +847,12 @@ addExtensionsToFlags es ds fp flags = catchErrors $ do
         flip (foldl' xopt_unset) ds
           . flip (foldl' xopt_set) es
           $ flags
+#if MIN_VERSION_ghc(9,14,0)
+  logger <- initLogger
+  (withPragmas, _, _) <- parseDynamicFilePragma logger withExts opts
+#else
   (withPragmas, _, _) <- parseDynamicFilePragma withExts opts
+#endif
   pure . Right $ withPragmas `gopt_set` GHC.Opt_KeepRawTokenStream
   where
     catchErrors =
@@ -888,8 +907,13 @@ parseExtensions = addImplied . foldl' f mempty
     addImplied :: ([Extension], [Extension], [String]) -> ([Extension], [Extension], [String])
     addImplied (ys, ns, is) = (ys ++ impliedOn, ns ++ impliedOff, is)
       where
+#if MIN_VERSION_ghc(9,14,0)
+        impliedOn = [b | ext <- ys, (a, On b) <- impliedXFlags, a == ext]
+        impliedOff = [b | ext <- ys, (a, Off b) <- impliedXFlags, a == ext]
+#else
         impliedOn = [b | ext <- ys, (a, True, b) <- impliedXFlags, a == ext]
         impliedOff = [b | ext <- ys, (a, False, b) <- impliedXFlags, a == ext]
+#endif
 
 readExtension :: String -> Maybe Extension
 readExtension s = flagSpecFlag <$> find ((== s) . flagSpecName) xFlags
